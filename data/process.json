@@ -1,7 +1,4 @@
-#pragma once
-
-// The process this coordinator runs, parsed at boot.
-constexpr char PROCESS_JSON[] = R"json({
+{
   "version": "1.0",
   "process": {
     "id": "temperature-monitor",
@@ -24,4 +21,4 @@ constexpr char PROCESS_JSON[] = R"json({
       { "from": "router", "to": "stop" }
     ]
   }
-})json";
+}

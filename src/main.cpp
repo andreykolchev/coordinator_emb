@@ -2,6 +2,7 @@
 // external tasks to WebSocket workers, and shows it all on a web dashboard.
 
 #include <Arduino.h>
+#include <LittleFS.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <freertos/FreeRTOS.h>
@@ -11,8 +12,6 @@
 #include "dashboard.h"
 #include "engine.h"
 #include "process.h"
-#include "process_data.h"
-#include "root_page.h"
 #include "task_dispatcher.h"
 #include "web_socket.h"
 #include "worker_registry.h"
@@ -22,6 +21,21 @@ static task_dispatcher::WsTaskDispatcher dispatcher;
 static dashboard::ExecutionView view;
 static core::Engine engine(dispatcher, &view);
 static core::Process process;
+
+// Loaded from the flash filesystem at boot (data/ folder, uploaded with pio run -t uploadfs).
+static String processJson;
+static String indexHtml;
+
+// Reads a whole file from LittleFS. Returns false if it is missing or empty.
+static bool readFile(const char* path, String& out) {
+  File file = LittleFS.open(path, "r");
+  if (!file) {
+    return false;
+  }
+  out = file.readString();
+  file.close();
+  return out.length() > 0;
+}
 
 // The BOOT button on the ESP32 dev board.
 constexpr uint8_t BUTTON_PIN = 0;
@@ -85,17 +99,31 @@ void setup() {
     Serial.println("Could not start the WiFi network");
   }
 
+  // Mount the flash filesystem. false: never auto-format it if mounting fails.
+  if (!LittleFS.begin(false)) {
+    Serial.println("LittleFS mount failed (was the filesystem uploaded with pio run -t uploadfs?)");
+    return;
+  }
+  if (!readFile("/process.json", processJson)) {
+    Serial.println("Missing /process.json in the filesystem");
+    return;
+  }
+  if (!readFile("/index.html", indexHtml)) {
+    Serial.println("Missing /index.html in the filesystem");
+    return;
+  }
+
   // http entry point
-  http.on("/", [] { http.send_P(200, "text/html", INDEX_HTML); });
+  http.on("/", [] { http.send(200, "text/html", indexHtml); });
   http.begin();
 
-  // parce the process from json
+  // parse the process from json
   std::string error;
-  if (core::parseProcess(PROCESS_JSON, process, error)) {
-    dashboard::init(PROCESS_JSON);
+  if (core::parseProcess(processJson.c_str(), process, error)) {
+    dashboard::init(processJson.c_str());
     task_dispatcher::init(engine, process);
   } else {
-    Serial.printf("Embedded process is invalid: %s\n", error.c_str());
+    Serial.printf("Process file is invalid: %s\n", error.c_str());
     return;
   }
 
